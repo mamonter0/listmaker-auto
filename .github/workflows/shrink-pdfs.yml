@@ -15,6 +15,10 @@ on:
         description: "Como mucho N ficheros, empezando por el mas pesado (0 = todos)"
         type: number
         default: 0
+      undo_since:
+        description: "DESHACER: AAAA-MM-DD, devuelve a su version anterior lo comprimido desde ese dia (hasta 30 dias)"
+        type: string
+        default: ""
 
 # No pisarse con el pipeline principal: ambos tocan los mismos ficheros de Drive.
 concurrency:
@@ -51,8 +55,11 @@ jobs:
         env:
           APPLY: ${{ inputs.apply }}
           LIMIT: ${{ inputs.limit }}
+          UNDO_SINCE: ${{ inputs.undo_since }}
         run: |
-          if [ "$APPLY" = "true" ]; then
+          if [ -n "$UNDO_SINCE" ]; then
+            python scripts/shrink_pdfs.py --undo-since "$UNDO_SINCE"
+          elif [ "$APPLY" = "true" ]; then
             python scripts/shrink_pdfs.py --apply --limit "${LIMIT:-0}"
           else
             python scripts/shrink_pdfs.py

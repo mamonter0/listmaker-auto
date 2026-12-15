@@ -45,7 +45,7 @@ PAGE_LOAD_TIMEOUT = 100
 # PDF_MAX_MB, con el siguiente; y si ni así baja, se guarda sin fotos.
 PDF_SHRINK_OVER_MB = 1
 PDF_MAX_MB = 10
-PDF_SHRINK_STEPS = [(150, 75), (110, 60)]
+PDF_SHRINK_STEPS = [(250, 80), (150, 70)]
 
 LOCAL_FOLDER = "Artists"
 DRIVE_TARGET_FOLDER = "Artists"
