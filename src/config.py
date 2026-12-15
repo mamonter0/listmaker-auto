@@ -40,6 +40,12 @@ RECONCILE_MAX = 25
 # 120 s del cliente HTTP de Selenium: si no, un Chrome colgado salta como
 # ReadTimeoutError (no es WebDriverException) y tumba el run entero.
 PAGE_LOAD_TIMEOUT = 100
+# Fotos de los PDFs (src/shrink.py). Un PDF de más de PDF_SHRINK_OVER_MB se
+# recomprime con el primer ajuste (ppp, calidad JPEG); si sigue por encima de
+# PDF_MAX_MB, con el siguiente; y si ni así baja, se guarda sin fotos.
+PDF_SHRINK_OVER_MB = 1
+PDF_MAX_MB = 10
+PDF_SHRINK_STEPS = [(150, 75), (110, 60)]
 
 LOCAL_FOLDER = "Artists"
 DRIVE_TARGET_FOLDER = "Artists"

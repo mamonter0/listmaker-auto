@@ -9,7 +9,8 @@ import time
 from .config import ARTISTS_FOLDER_ID, DRIVE_TARGET_FOLDER, LISTS_FOLDER, PARENT_DRIVE_ID
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
-PDF_FIELDS = "nextPageToken,items(id,title,parents(id))"
+PDF_FIELDS = "nextPageToken,items(id,title,fileSize,parents(id))"
+STORAGE_WARN = 0.85  # cuenta de Google llena a partir de aquí -> "!!" en AVISOS
 RETRY_DELAYS = (3, 10, 30)  # segundos entre intentos de una llamada a Drive
 
 
@@ -83,8 +84,8 @@ def list_all(drive, q):
     )
 
 
-def pdf_paths(drive):
-    """[(ruta, título)] de cada PDF bajo Artists/, con ruta = [autor, hilo, (categoría...)].
+def pdf_files(drive):
+    """[(ruta, fichero)] de cada PDF bajo Artists/, con ruta = [autor, hilo, (categoría...)].
 
     En vez de recorrer carpeta a carpeta (cientos de llamadas), pide de golpe
     todas las carpetas y todos los PDFs y reconstruye las rutas por `parents`.
@@ -106,5 +107,23 @@ def pdf_paths(drive):
             node = parent
         if node != root or len(path) < 2 or path[0] == LISTS_FOLDER:
             continue  # PDF fuera de Artists/ o mal colocado
-        out.append((path, pdf["title"]))
+        out.append((path, pdf))
     return out
+
+
+def pdf_paths(drive):
+    """[(ruta, título)] de cada PDF bajo Artists/."""
+    return [(path, pdf["title"]) for path, pdf in pdf_files(drive)]
+
+
+def storage_line(drive):
+    """(casi lleno: bool, texto) con el espacio de la cuenta de Google."""
+    about = drive.GetAbout()
+    used, total = int(about["quotaBytesUsedAggregate"]), int(about["quotaBytesTotal"])
+    if not total:
+        return False, "Espacio de Google: sin límite."
+    gb = 1024 ** 3
+    return used / total >= STORAGE_WARN, (
+        f"Espacio de Google (Drive, Gmail y Fotos): {used / gb:.1f} de {total / gb:.0f} GB "
+        f"({used / total:.0%}), quedan {(total - used) / gb:.1f} GB."
+    )
