@@ -36,6 +36,7 @@ from .config import (
     parse_artists_file,
 )
 from .runlog import public
+from .shrink import MB, shrink_pdf
 
 
 class Writer:
@@ -46,6 +47,8 @@ class Writer:
         self._rl_attempts = 0
         self.saved = 0    # PDFs generados en este run (para la consola pública)
         self.failed = 0
+        self.shrunk = 0       # PDFs pesados comprimidos y bytes ahorrados
+        self.bytes_saved = 0
         self.attempts = self._load_json(PENDING_ATTEMPTS_FILE, {})
         self.lost = self._load_json(LOST_CHAPTERS_FILE, [])
         self._failed_now = []  # (clave, artista, hilo, capítulo) que no dieron PDF este run
@@ -688,6 +691,18 @@ class Writer:
 
         return chapter_map
 
+    def _shrink(self, path):
+        """Comprime las fotos si el PDF pesa mucho. Si falla, se queda el original."""
+        try:
+            before, after, how = shrink_pdf(path)
+            if how != "igual":
+                self.shrunk += 1
+                self.bytes_saved += before - after
+                print(f"      Fotos: {how}, {before / MB:.1f} -> {after / MB:.1f} MB")
+        except Exception as e:
+            print(f"      No se pudo comprimir (queda el original): {type(e).__name__}: {e}")
+            public(f"   Un PDF pesado no se pudo comprimir ({type(e).__name__}); queda el original.")
+
     def isolate_and_print(self, save_path):
         """Aísla el post y lo imprime a PDF. True solo si el PDF quedó en disco."""
         try:
@@ -813,6 +828,7 @@ class Writer:
                     f.write(base64.b64decode(result["data"]))
                 print(f"      PDF Guardado: {os.path.basename(save_path)}")
                 self.saved += 1
+                self._shrink(save_path)
                 return os.path.exists(save_path)
             print("      No se pudo aislar el post.")
             self.failed += 1
@@ -1004,6 +1020,8 @@ class Writer:
                 )
         finally:
             public(f"Writer: {self.saved} PDFs generados, {self.failed} fallidos.")
+            if self.shrunk:
+                public(f"Fotos comprimidas en {self.shrunk} PDFs: {self.bytes_saved / MB:.1f} MB menos.")
             self._count_failed_attempts(pending)
             self._save_pending(pending)
             self._save_attempts()

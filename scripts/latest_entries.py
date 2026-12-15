@@ -29,7 +29,7 @@ from src.config import (
     RECONCILE_STATUS_FILE,
 )
 from src.drive_auth import get_drive
-from src.drive_lists import pdf_paths, write_text
+from src.drive_lists import pdf_paths, storage_line, write_text
 from src.health import FAIL_STREAK_WARN, expiry_warnings, load_json
 from src.runlog import public
 
@@ -53,7 +53,7 @@ def parse_pdf_name(title):
     return when, name
 
 
-def status_sections(today):
+def status_sections(today, drive):
     """AVISOS (caducidades) y PROBLEMAS (autores que fallan, capítulos atascados).
 
     Lee los ficheros de lists/ que hay en local: en listmaker.yml son los de
@@ -62,6 +62,11 @@ def status_sections(today):
     lines = ["", "AVISOS"]
     for urgent, text in expiry_warnings():
         lines.append(("  !! " if urgent else "  ok ") + text)
+    try:
+        full, text = storage_line(drive)
+        lines.append(("  !! " if full else "  ok ") + text)
+    except Exception as e:
+        print(f"No se pudo leer el espacio de Drive: {e}")
 
     lines += ["", "PROBLEMAS"]
     n_before = len(lines)
@@ -134,7 +139,7 @@ def main():
         "(más reciente primero; fecha de publicación en el foro)",
         "=" * 60,
     ]
-    lines += status_sections(today)
+    lines += status_sections(today, drive)
 
     # Resumen de actividad: autores por su última entrada, el más parado arriba.
     # Sirve para ver de un vistazo quién lleva tiempo sin publicar.

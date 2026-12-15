@@ -4,3 +4,4 @@ requests>=2.31
 PyDrive2>=1.19
 google-auth>=2.23
 oauth2client>=4.1
+pymupdf>=1.26

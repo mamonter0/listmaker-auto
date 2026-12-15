@@ -1,0 +1,64 @@
+name: shrink-pdfs
+
+# Comprime las fotos de los PDFs pesados que ya estan en Drive (los nuevos ya
+# salen comprimidos del writer). No toca el foro. Por defecto solo cuenta: hay
+# que marcar 'apply'. Drive guarda la version anterior de cada PDF 30 dias.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Comprimir de verdad (si se deja desmarcado, solo cuenta)"
+        type: boolean
+        default: false
+      limit:
+        description: "Como mucho N ficheros, empezando por el mas pesado (0 = todos)"
+        type: number
+        default: 0
+
+# No pisarse con el pipeline principal: ambos tocan los mismos ficheros de Drive.
+concurrency:
+  group: listmaker
+  cancel-in-progress: false
+
+jobs:
+  shrink:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    env:
+      GDRIVE_OAUTH_CLIENT_ID: ${{ secrets.GDRIVE_OAUTH_CLIENT_ID }}
+      GDRIVE_OAUTH_CLIENT_SECRET: ${{ secrets.GDRIVE_OAUTH_CLIENT_SECRET }}
+      GDRIVE_OAUTH_REFRESH_TOKEN: ${{ secrets.GDRIVE_OAUTH_REFRESH_TOKEN }}
+      GDRIVE_SA_JSON: ${{ secrets.GDRIVE_SA_JSON }}
+      ARTISTS_FOLDER_ID: ${{ secrets.ARTISTS_FOLDER_ID }}
+      # config.py aborta si no esta definida, aunque este script no navegue el foro
+      FORUM_BASE_URL: ${{ secrets.FORUM_BASE_URL }}
+      PRIVATE_LOG: "1"   # detalle a Drive, no al log publico (ver listmaker.yml)
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Shrink heavy PDFs
+        env:
+          APPLY: ${{ inputs.apply }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          if [ "$APPLY" = "true" ]; then
+            python scripts/shrink_pdfs.py --apply --limit "${LIMIT:-0}"
+          else
+            python scripts/shrink_pdfs.py
+          fi
+
+      - name: Save private log to Drive
+        if: always()
+        continue-on-error: true
+        run: python scripts/save_log.py

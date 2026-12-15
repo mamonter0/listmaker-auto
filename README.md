@@ -36,7 +36,7 @@ Dentro de `run`:
 | Download | `scripts/download.py` | Baja de Drive el estado (`lists/`); si no lo consigue entero, el run se para |
 | Reconcile | `scripts/reconcile.py` | Reencola lo que salió en algún delta y no tiene PDF en Drive (solo lee Drive) |
 | Scrape | `scripts/scrape.py` | Recorre los perfiles y genera el delta (`deltas.jsonl`) |
-| Write | `scripts/write.py` | Descarga como PDF los capítulos nuevos y los pendientes |
+| Write | `scripts/write.py` | Descarga como PDF los capítulos nuevos y los pendientes; comprime las fotos de los que pesan más de 1 MB |
 | Upload | `scripts/upload.py` | Sube PDFs y estado a Drive |
 | Informes | `scripts/latest_entries.py`, `scripts/expiry_report.py` | Regeneran `ultimas_entradas.txt` y `caducidades.txt` en Drive |
 | Log | `scripts/save_log.py` | Añade el log completo del run a `run_log.txt` en Drive |
@@ -48,6 +48,7 @@ Dentro de `run`:
 | `latest-entries.yml` | No | Regenerar los informes de Drive sin scrapear (también para probar cambios) |
 | `audit-missing.yml` | Sí (solo lectura) | Comparar lo que hay en el foro con lo que hay en Drive |
 | `recover-missing.yml` | Sí | Descargar por tandas los capítulos que falten |
+| `shrink-pdfs.yml` | No | Comprimir las fotos de los PDFs pesados que ya están en Drive |
 | `backfill-dates.yml`, `rename-pdfs.yml` | Sí / No | Migraciones ya aplicadas |
 
 Todos comparten el grupo de concurrencia `listmaker`: nunca corren dos a la vez.
