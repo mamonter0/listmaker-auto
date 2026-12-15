@@ -9,7 +9,7 @@ import time
 from .config import ARTISTS_FOLDER_ID, DRIVE_TARGET_FOLDER, LISTS_FOLDER, PARENT_DRIVE_ID
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
-PDF_FIELDS = "nextPageToken,items(id,title,fileSize,parents(id))"
+PDF_FIELDS = "nextPageToken,items(id,title,fileSize,modifiedDate,parents(id))"
 STORAGE_WARN = 0.85  # cuenta de Google llena a partir de aquí -> "!!" en AVISOS
 RETRY_DELAYS = (3, 10, 30)  # segundos entre intentos de una llamada a Drive
 
