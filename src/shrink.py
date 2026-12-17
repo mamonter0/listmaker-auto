@@ -10,6 +10,7 @@ import os
 from .config import PDF_MAX_MB, PDF_SHRINK_OVER_MB, PDF_SHRINK_STEPS
 
 MB = 1024 * 1024
+MARK = "fotos-comprimidas"  # en los metadatos del PDF, para no comprimirlo dos veces
 
 
 def _texts(doc):
@@ -44,6 +45,8 @@ def shrink_pdf(path, allow_remove=True):
     best = None
     try:
         with pymupdf.open(path) as doc:
+            if MARK in (doc.metadata.get("keywords") or ""):
+                return before, before, "igual"
             original = _texts(doc)
         for how, step in steps:
             with pymupdf.open(path) as doc:
@@ -52,6 +55,7 @@ def shrink_pdf(path, allow_remove=True):
                 else:
                     dpi, quality = step
                     doc.rewrite_images(dpi_threshold=dpi + 10, dpi_target=dpi, quality=quality)
+                doc.set_metadata({**doc.metadata, "keywords": MARK})
                 doc.ez_save(tmp)
             with pymupdf.open(tmp) as doc:
                 if _texts(doc) != original:
@@ -62,8 +66,7 @@ def shrink_pdf(path, allow_remove=True):
                 best = (size, how)
             if best and best[0] <= PDF_MAX_MB * MB:
                 break
-        # Menos de un 10 % no compensa: sería recomprimir (y degradar) fotos que
-        # ya estaban comprimidas, p. ej. al repetir shrink_pdfs.py.
+        # Menos de un 10 % no compensa la pérdida de calidad.
         if best and best[0] < before * 0.9:
             os.replace(path + ".best", path)
             return before, best[0], best[1]

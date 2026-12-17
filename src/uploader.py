@@ -1,8 +1,10 @@
+import json
 import os
 import time
 
 from .config import (
     ARTISTS_FOLDER_ID,
+    DRIVE_SEEN_FILE,
     DRIVE_TARGET_FOLDER,
     LISTS_FOLDER,
     LOCAL_FOLDER,
@@ -10,7 +12,8 @@ from .config import (
     RUN_LOG_NAME,
 )
 from .drive_auth import get_drive
-from .drive_lists import RETRY_DELAYS, with_retries
+from .drive_lists import RETRY_DELAYS, pdf_titles, seen_key, with_retries
+from .health import load_json
 from .runlog import public
 
 
@@ -21,6 +24,7 @@ class GDriveUploader:
         self.pdfs = 0
         self.state_files = 0
         self.errors = 0
+        self.uploaded = []  # (ruta local, id en Drive) de los PDFs subidos en este run
 
     @staticmethod
     def escape_query_string(text):
@@ -52,17 +56,18 @@ class GDriveUploader:
         folder.Upload()
         return folder["id"]
 
-    def _exists(self, title, parent_id):
+    def _existing_id(self, title, parent_id):
         safe = self.escape_query_string(title)
         try:
-            return bool(self.drive.ListFile(
+            items = self.drive.ListFile(
                 {"q": f"title='{safe}' and '{parent_id}' in parents and trashed=false"}
-            ).GetList())
+            ).GetList()
+            return items[0]["id"] if items else None
         except Exception:
-            return False
+            return None
 
     def _upload_file(self, local_path, title, parent_id, existing_id=None):
-        """Sube un fichero con reintentos. True si acaba en Drive.
+        """Sube un fichero con reintentos. Devuelve su id en Drive, o None si no llega.
 
         Drive falla de vez en cuando con un 500 o una respuesta vacía. Antes de
         repetir una creación se comprueba si el fichero llegó pese al error,
@@ -74,16 +79,29 @@ class GDriveUploader:
                 gfile = self.drive.CreateFile(meta)
                 gfile.SetContentFile(local_path)
                 gfile.Upload()
-                return True
+                return gfile["id"]
             except Exception as e:
                 print(f"      Error subiendo {title}: {type(e).__name__}: {e}")
                 if delay is None:
-                    return False
+                    return None
                 time.sleep(delay)
-                if not existing_id and self._exists(title, parent_id):
+                landed = None if existing_id else self._existing_id(title, parent_id)
+                if landed:
                     print("      (había llegado a Drive pese al error)")
-                    return True
-        return False
+                    return landed
+        return None
+
+    def _remember_uploaded(self):
+        """Apunta en drive_seen.json lo subido: si luego falta, es que se borró a mano."""
+        if not self.uploaded:
+            return
+        seen = load_json(DRIVE_SEEN_FILE, {})
+        for local_path, file_id in self.uploaded:
+            parts = os.path.relpath(local_path, LOCAL_FOLDER).split(os.sep)
+            for title in pdf_titles(parts[-1]):
+                seen[seen_key(parts[0], parts[1], title)] = file_id
+        with open(DRIVE_SEEN_FILE, "w", encoding="utf-8") as f:
+            json.dump(seen, f, ensure_ascii=False, indent=0)
 
     @staticmethod
     def _count_pdfs(local_path):
@@ -138,8 +156,10 @@ class GDriveUploader:
                     continue
 
                 print(f"   Subiendo nuevo: {item_name}")
-                if self._upload_file(local_item_path, item_name, current_parent_drive_id):
+                file_id = self._upload_file(local_item_path, item_name, current_parent_drive_id)
+                if file_id:
                     self.pdfs += 1
+                    self.uploaded.append((local_item_path, file_id))
                 else:
                     self.errors += 1
 
@@ -160,6 +180,7 @@ class GDriveUploader:
             print(f"No hay carpeta local '{LOCAL_FOLDER}' (sin capítulos nuevos este run).")
 
         if os.path.exists(LISTS_FOLDER):
+            self._remember_uploaded()
             print(f"\nSincronizando archivos de configuración e histórico ({LISTS_FOLDER})...")
             # Sin el listado no se sabe qué ficheros existen ya: subirlos a
             # ciegas los duplicaría. Se relanza y el paso falla; el estado de

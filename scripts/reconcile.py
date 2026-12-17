@@ -7,6 +7,9 @@ aviso. Este paso compara TODOS los deltas (deltas.jsonl) con los PDFs que hay
 de verdad en Drive y devuelve a pending_chapters.json lo que falte; el writer
 lo descarga en este mismo run.
 
+Lo que sí llegó a Drive y alguien borró después (drive_seen.json) no se vuelve
+a bajar: se apunta en lost_chapters.json como borrado a mano.
+
 No toca el foro: lee lists/ (ya bajado por download.py) y lista Drive.
 
 USO:
@@ -29,6 +32,7 @@ from src.config import (
     ARTISTS_FILE,
     ARTISTS_INDEX_FILE,
     DELTA_JSONL_FILE,
+    DRIVE_SEEN_FILE,
     LOST_CHAPTERS_FILE,
     PENDING_CHAPTERS_FILE,
     RECONCILE_MAX,
@@ -36,12 +40,11 @@ from src.config import (
     parse_artists_file,
 )
 from src.drive_auth import get_drive
-from src.drive_lists import pdf_paths
+from src.drive_lists import file_state, pdf_files, pdf_titles, seen_key
 from src.health import load_json
 from src.runlog import public
 
-DATE_FIRST = re.compile(r"^\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?_(.+)$")
-DATE_LAST = re.compile(r"^(.+)_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$")
+DELETED_REASON = "borrado de Drive a mano; no se vuelve a bajar"
 
 
 def sanitize(name):
@@ -72,23 +75,44 @@ def delta_chapters(path):
     return seen
 
 
-def saved_titles(paths):
-    """{(autor, hilo): títulos de capítulo con PDF}, con los nombres ya saneados.
+def saved_titles(files):
+    """{(autor, hilo): {título de capítulo con PDF: id}}, con los nombres ya saneados.
 
-    Un PDF puede llamarse FECHA_Título, Título_FECHA (formato antiguo) o
-    Título a secas; se apuntan las tres lecturas. Las categorías de un hilo
-    son subcarpetas y cuentan para el mismo hilo.
+    Las categorías de un hilo son subcarpetas y cuentan para el mismo hilo.
     """
     have = {}
-    for path, title in paths:
-        stem = title[:-4] if title.lower().endswith(".pdf") else title
-        titles = have.setdefault((path[0], path[1]), set())
-        titles.add(stem)
-        for rx in (DATE_FIRST, DATE_LAST):
-            m = rx.match(stem)
-            if m:
-                titles.add(m.group(1))
+    for path, pdf in files:
+        titles = have.setdefault((path[0], path[1]), {})
+        for title in pdf_titles(pdf["title"]):
+            titles[title] = pdf["id"]
     return have
+
+
+def split_deleted(missing, seen, state_of):
+    """Separa lo que falta en (nunca subido, borrado a mano).
+
+    Lo que ya estuvo en Drive no se reencola nunca: si está borrado se da por
+    borrado a propósito; si existe en otro sitio (movido o renombrado) o no se
+    pudo consultar, se deja como está.
+    """
+    never, deleted = [], []
+    for item in missing:
+        _, artist, thread, chapter = item
+        file_id = seen.get(seen_key(sanitize(artist), sanitize(thread), sanitize(chapter)))
+        if not file_id:
+            never.append(item)
+        elif state_of(file_id) == "borrado":
+            deleted.append(item)
+    return never, deleted
+
+
+def update_seen(seen, deltas, have):
+    """Apunta los capítulos de los deltas que ahora mismo tienen PDF."""
+    for artist, thread, chapter in deltas:
+        a, t, c = sanitize(artist), sanitize(thread), sanitize(chapter)
+        file_id = have.get((a, t), {}).get(c)
+        if file_id:
+            seen[seen_key(a, t, c)] = file_id
 
 
 def find_unsaved(deltas, have, pending, lost, active_artists):
@@ -125,9 +149,16 @@ def main():
     deltas = delta_chapters(DELTA_JSONL_FILE)
     pending = load_json(PENDING_CHAPTERS_FILE, {})
     lost = load_json(LOST_CHAPTERS_FILE, [])
-    have = saved_titles(pdf_paths(get_drive()))
+    seen = load_json(DRIVE_SEEN_FILE, {})
+    drive = get_drive()
+    have = saved_titles(pdf_files(drive))
 
-    missing = find_unsaved(deltas, have, pending, lost, active_artist_names())
+    missing, deleted = split_deleted(
+        find_unsaved(deltas, have, pending, lost, active_artist_names()),
+        seen, lambda file_id: file_state(drive, file_id),
+    )
+    for when, artist, thread, chapter in deleted:
+        print(f"   Borrado de Drive a mano (delta del {when}): {artist} / {thread} / {chapter}")
     for when, artist, thread, chapter in missing:
         print(f"   Sin PDF en Drive (delta del {when}): {artist} / {thread} / {chapter}")
 
@@ -135,6 +166,17 @@ def main():
     if args.dry_run:
         public(f"Reconciliación (simulacro): {len(deltas)} capítulos en deltas, {len(missing)} sin PDF en Drive.")
         return
+
+    if deleted:
+        today = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d %H:%M")
+        lost += [{"artist": a, "thread": t, "chapter": c, "reason": DELETED_REASON, "date": today}
+                 for _, a, t, c in deleted]
+        with open(LOST_CHAPTERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(lost, f, indent=2, ensure_ascii=False)
+        public(f"{len(deleted)} capítulos borrados de Drive a mano: no se vuelven a bajar.")
+    update_seen(seen, deltas, have)
+    with open(DRIVE_SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(seen, f, ensure_ascii=False, indent=0)
 
     if blocked:
         public(
