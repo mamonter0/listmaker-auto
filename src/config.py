@@ -36,6 +36,13 @@ MAX_CHAPTER_ATTEMPTS = 5
 # reales, y reencolarlos martillearía el foro.
 RECONCILE_STATUS_FILE = os.path.join(LIST_DIR, "reconcile_status.json")
 RECONCILE_MAX = 25
+# PDFs que han llegado a Drive ({"autor|hilo|título": id}). Sirve para distinguir
+# un capítulo que nunca se subió (se reencola) de uno borrado a mano (no).
+DRIVE_SEEN_FILE = os.path.join(LIST_DIR, "drive_seen.json")
+# El writer para a los WRITER_STOP_MINUTES de empezar el job y deja el resto en
+# pending. GitHub lo mata a los 330 sin dejar subir nada; el margen es para la
+# subida (~1,5 s por PDF) y para una espera larga por rate limit.
+WRITER_STOP_MINUTES = 255
 # Tiempo máximo de carga de una página. Tiene que quedar por debajo de los
 # 120 s del cliente HTTP de Selenium: si no, un Chrome colgado salta como
 # ReadTimeoutError (no es WebDriverException) y tumba el run entero.

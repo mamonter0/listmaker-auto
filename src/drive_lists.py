@@ -4,6 +4,7 @@ Para los pasos que leen o escriben un fichero suelto de lists/ sin pasar por
 download.py/upload.py (save_log.py, latest_entries.py, reconcile.py), y para
 listar de golpe todos los PDFs que hay bajo Artists/.
 """
+import re
 import time
 
 from .config import ARTISTS_FOLDER_ID, DRIVE_TARGET_FOLDER, LISTS_FOLDER, PARENT_DRIVE_ID
@@ -11,6 +12,8 @@ from .config import ARTISTS_FOLDER_ID, DRIVE_TARGET_FOLDER, LISTS_FOLDER, PARENT
 FOLDER_MIME = "application/vnd.google-apps.folder"
 PDF_FIELDS = "nextPageToken,items(id,title,fileSize,modifiedDate,parents(id))"
 STORAGE_WARN = 0.85  # cuenta de Google llena a partir de aquí -> "!!" en AVISOS
+DATE_FIRST = re.compile(r"^\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?_(.+)$")
+DATE_LAST = re.compile(r"^(.+)_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$")
 RETRY_DELAYS = (3, 10, 30)  # segundos entre intentos de una llamada a Drive
 
 
@@ -28,6 +31,21 @@ def with_retries(fn, what):
             print(f"   {what}: {type(e).__name__}: {e} — reintento en {delay}s")
             time.sleep(delay)
     return fn()
+
+
+def pdf_titles(filename):
+    """Títulos de capítulo (saneados) que puede representar un nombre de PDF.
+
+    Puede llamarse FECHA_Título, Título_FECHA (formato antiguo) o Título a
+    secas; se devuelven todas las lecturas posibles.
+    """
+    stem = filename[:-4] if filename.lower().endswith(".pdf") else filename
+    return [stem] + [m.group(1) for m in (DATE_FIRST.match(stem), DATE_LAST.match(stem)) if m]
+
+
+def seen_key(artist, thread, title):
+    """Clave de drive_seen.json; los tres nombres, ya saneados."""
+    return f"{artist}|{thread}|{title}"
 
 
 def find(drive, title, parent_id, folder=False):
@@ -114,6 +132,20 @@ def pdf_files(drive):
 def pdf_paths(drive):
     """[(ruta, título)] de cada PDF bajo Artists/."""
     return [(path, pdf["title"]) for path, pdf in pdf_files(drive)]
+
+
+def file_state(drive, file_id):
+    """"existe", "borrado" (en la papelera o eliminado) o "?" si no se pudo saber."""
+    try:
+        meta = drive.auth.service.files().get(
+            fileId=file_id, fields="labels/trashed", supportsAllDrives=True,
+        ).execute(http=drive.auth.Get_Http_Object())
+        return "borrado" if meta["labels"]["trashed"] else "existe"
+    except Exception as e:
+        if getattr(getattr(e, "resp", None), "status", None) == 404:
+            return "borrado"
+        print(f"   No se pudo consultar un fichero de Drive: {type(e).__name__}: {e}")
+        return "?"
 
 
 def storage_line(drive):

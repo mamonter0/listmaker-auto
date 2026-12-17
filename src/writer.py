@@ -33,6 +33,7 @@ from .config import (
     PENDING_ATTEMPTS_FILE,
     PENDING_CHAPTERS_FILE,
     WRITER_RATE_LIMIT_BACKOFF,
+    WRITER_STOP_MINUTES,
     parse_artists_file,
 )
 from .runlog import public
@@ -691,6 +692,18 @@ class Writer:
 
         return chapter_map
 
+    def _out_of_time(self):
+        """True si el job lleva demasiado: hay que parar y dejar tiempo a la subida.
+
+        JOB_START lo pone el primer paso de listmaker.yml; sin él (en local u
+        otros workflows) no hay límite.
+        """
+        start = os.environ.get("JOB_START")
+        if not start or time.time() - float(start) < WRITER_STOP_MINUTES * 60:
+            return False
+        public("   Tiempo agotado: paro aquí y el resto queda pendiente para el próximo run.")
+        return True
+
     def _shrink(self, path):
         """Comprime las fotos si el PDF pesa mucho. Si falla, se queda el original."""
         try:
@@ -903,6 +916,8 @@ class Writer:
                 threads_missing = 0
 
                 for thread_title, chapters in threads_data.items():
+                    if self._out_of_time():
+                        return  # el finally guarda lo que falta en pending
                     if thread_title not in known_threads:
                         print(f"   Hilo no encontrado en perfil: '{thread_title}'")
                         threads_missing += 1
@@ -941,6 +956,8 @@ class Writer:
                         to_download = chapters
 
                     for i, chap_name in enumerate(to_download):
+                        if self._out_of_time():
+                            return
                         if chap_name not in chapter_map:
                             print(f"      Cap no hallado: {chap_name}")
                             # No lo encontramos en el índice — sacarlo del pending,

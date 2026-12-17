@@ -131,6 +131,11 @@ jobs:
       PRIVATE_LOG: "1"
 
     steps:
+      # El writer para a tiempo contando desde aqui (WRITER_STOP_MINUTES): si
+      # GitHub corta el job por timeout no se sube nada de lo descargado.
+      - name: Note start time
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
